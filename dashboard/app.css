@@ -146,3 +146,24 @@ tbody tr[data-selected="true"] { background: color-mix(in srgb, var(--accent) 12
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Export, top movers, the rank explanation and the no-JavaScript note: the same
+   scope palette, the same radii, the same type. Nothing here reaches the network. */
+.movers { margin-top: var(--s4); padding: var(--s5); display: grid; gap: var(--s3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.movers h2 { font-size: 16px; }
+.mover-list { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.mover {
+  display: flex; align-items: baseline; gap: var(--s3); min-height: 36px; padding: var(--s2) var(--s3);
+  border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-2);
+  text-align: left;
+}
+.mover:hover { border-color: var(--accent-dim); }
+.mover:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mover-name { font-weight: 600; }
+.mover-change { font-family: var(--font-num); }
+.mover-empty { color: var(--muted); font-size: 13px; }
+.explain { line-height: 1.65; }
+.button.export { border-color: var(--accent-dim); }
+.button.export:hover { border-color: var(--accent); }
+.noscript { max-width: 720px; margin: var(--s7) auto; padding: var(--s5); border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface); }
+.noscript p { color: var(--muted); margin-top: var(--s2); }

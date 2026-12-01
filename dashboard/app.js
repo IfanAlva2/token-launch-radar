@@ -37,6 +37,65 @@
     return Math.max(1, Math.round(row.tvl_usd * model.base_multiple * growthMult * maturity));
   }
 
+  // CSV export: downloads exactly the rows the filters currently show, in the board's
+  // current sort order. Built client-side from the data already on the page; no network,
+  // no server, no fetch. A cell is quoted when it holds a comma, a quote or a newline,
+  // and a quote inside a cell is doubled, which is the CSV rule every spreadsheet reads.
+  function csvCell(value) {
+    var s = value === null || value === undefined ? '' : String(value);
+    if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+  function boardCsv(list, live) {
+    var lines = [];
+    if (live) {
+      lines.push('status,name,slug,category,chains,tvl_usd,change_7d_pct,market_cap_usd');
+    } else {
+      lines.push('rank,name,slug,category,chains,tvl_usd,change_7d_pct,age_days,implied_value_usd,watchlist');
+    }
+    list.forEach(function (r) {
+      if (live) {
+        lines.push([
+          'live',
+          csvCell(r.name),
+          csvCell(r.slug),
+          csvCell(r.category || 'Other'),
+          csvCell((r.chains || []).join('; ')),
+          r.tvl_usd,
+          r.change_7d === null || r.change_7d === undefined ? '' : r.change_7d,
+          r.mcap_usd === null || r.mcap_usd === undefined ? '' : r.mcap_usd
+        ].join(','));
+      } else {
+        lines.push([
+          r.rank,
+          csvCell(r.name),
+          csvCell(r.slug),
+          csvCell(r.category || 'Other'),
+          csvCell((r.chains || []).join('; ')),
+          r.tvl_usd,
+          r.change_7d === null || r.change_7d === undefined ? '' : r.change_7d,
+          r.age_days === null || r.age_days === undefined ? '' : r.age_days,
+          r.implied_value_usd,
+          r.watchlist ? 'yes' : 'no'
+        ].join(','));
+      }
+    });
+    return lines.join('\n') + '\n';
+  }
+  function downloadCsv() {
+    var live = state.tab === 'live';
+    var list = live ? DATA.live : sortedRows(rows());
+    var blob = new Blob([boardCsv(list, live)], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = live ? 'token-radar-live.csv' : 'token-radar-board.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
   function el(tag, attrs) {
     var node = document.createElement(tag);
     if (attrs) {
@@ -165,6 +224,7 @@
       el('div', { class: 'field' }, el('label', { for: 'category', text: 'Category' }), catSelect),
       el('div', { class: 'field' }, el('label', { for: 'chain', text: 'Chain' }), chainSelect),
       el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Token status' }), el('div', { class: 'tabs' }, pre, live)),
+      el('div', { class: 'field' }, el('span', { class: 'sub', text: 'Export' }), el('button', { class: 'button export', type: 'button', text: 'Download board (CSV)', onclick: function () { downloadCsv(); } })),
       el('span', { class: 'count', text: state.tab === 'pre-token' ? rows().length + ' rows shown' : DATA.live.length + ' live-token protocols' })
     );
   }
@@ -259,6 +319,37 @@
     );
   }
 
+  // Top movers: the five visible rows with the largest positive seven-day change.
+  // Recomputed from the filtered rows on every render, so the strip always matches
+  // the search, category and chain filters instead of showing the board's global
+  // risers. Rows with no recorded change are skipped, and a view with no riser at
+  // all says so plainly rather than showing an empty strip. Selecting a mover opens
+  // the same detail view as selecting its row in the table.
+  function topMoversSection() {
+    var movers = rows().filter(function (r) {
+      return r.change_7d !== null && r.change_7d !== undefined && r.change_7d > 0;
+    }).sort(function (a, b) {
+      if (b.change_7d !== a.change_7d) return b.change_7d - a.change_7d;
+      return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+    }).slice(0, 5);
+    var items;
+    if (movers.length === 0) {
+      items = [el('span', { class: 'mover-empty', text: 'No rising protocol in this view yet — widen the filters to see the movers.' })];
+    } else {
+      items = movers.map(function (r) {
+        return el('button', { type: 'button', class: 'mover', onclick: function () { openDetail(r.slug); } },
+          el('span', { class: 'mover-name', text: '#' + r.rank + ' ' + r.name }),
+          el('span', { class: 'mover-change pos num', text: fmtPct(r.change_7d) })
+        );
+      });
+    }
+    return el('section', { class: 'movers', 'aria-label': 'Top movers in this view' },
+      el('h2', { text: 'Top movers' }),
+      el('p', { class: 'sub', text: 'Largest seven-day gains among the rows this view shows. Select one for its model and farm plan.' }),
+      el('div', { class: 'mover-list' }, items)
+    );
+  }
+
   function modelPanel() {
     var m = DATA.model;
     return el('section', { class: 'panel model' },
@@ -280,6 +371,35 @@
 
   var dialog = el('dialog', { class: 'detail', id: 'detail', 'aria-labelledby': 'detail-title' });
   dialog.addEventListener('close', function () { state.selected = null; writeHash(); });
+
+  // Why this rank, in the row's own words: one paragraph built only from the figures
+  // the snapshot carries and the multipliers the model computed, so the explanation
+  // can never claim anything the data does not say. A missing seven-day change or an
+  // unknown age is stated as missing, not smoothed over, and the last line is the
+  // same honesty the footer carries: a rank is not a promise of a launch or a price.
+  function explainRow(row) {
+    var parts = [];
+    parts.push(row.name + ' sits at rank ' + row.rank + ' of ' + DATA.board_size + ' because its ' + fmtUsd(row.tvl_usd) + ' of TVL, run through the model, comes out at ' + fmtUsd(row.implied_value_usd) + '.');
+    if (row.change_7d === null || row.change_7d === undefined) {
+      parts.push('Its seven-day change is not recorded, so the growth tilt is neutral and the model scores it on TVL and age alone.');
+    } else if (row.change_7d >= 0) {
+      parts.push('It grew ' + fmtPct(row.change_7d) + ' over the last seven days, which lifts its growth multiplier to ' + row.growth_multiplier + '.');
+    } else {
+      parts.push('It fell ' + fmtPct(row.change_7d) + ' over the last seven days, which trims its growth multiplier to ' + row.growth_multiplier + '.');
+    }
+    if (row.age_days === null || row.age_days === undefined) {
+      parts.push('Its age is unknown, so the maturity multiplier uses the ' + DATA.model.unknown_age_days + '-day fallback and lands at ' + row.maturity_multiplier + '.');
+    } else {
+      parts.push('It has run ' + fmtAge(row.age_days) + ' with no token on record, giving a maturity multiplier of ' + row.maturity_multiplier + '.');
+    }
+    if (row.watchlist) {
+      parts.push('It is on the watchlist: at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL with no token recorded, so it cleared the floor the board is built on.');
+    } else {
+      parts.push('It is an early-radar row below the $' + Math.round(DATA.floor_usd / 1e6) + 'M watchlist floor, ranked on exactly the same arithmetic.');
+    }
+    parts.push('None of this is a promise that a token launches, or a price if it does.');
+    return parts.join(' ');
+  }
 
   function openDetail(slug) {
     var row = null;
@@ -311,6 +431,10 @@
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the page recomputes this row as ' + fmtUsd(recomputed) + (recomputed === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
+      el('h3', { text: 'Why this rank' }),
+      el('p', { class: 'explain', text: explainRow(row) })
+    ));
+    dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan' }),
       el('ol', { class: 'steps' }, steps.map(function (s) {
         var at = s.indexOf(' Cost: ');
@@ -333,6 +457,7 @@
     shell.appendChild(header());
     shell.appendChild(lede());
     shell.appendChild(controls());
+    if (state.tab === 'pre-token') shell.appendChild(topMoversSection());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
     shell.appendChild(foot());

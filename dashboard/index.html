@@ -3,12 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Token Radar ranks pre-token DeFi protocols by implied value from a frozen DefiLlama snapshot, with a sortable board, a per-protocol model view, farm plans and a CSV export.">
 <title>Token Radar — pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true"></main>
+<noscript>
+  <div class="noscript">
+    <h1>Token Radar</h1>
+    <p>Token Radar ranks pre-token protocols by implied value from a frozen DefiLlama snapshot. The board is interactive and needs JavaScript: it sorts and filters the ranking, opens a per-protocol detail view with the model and a farm plan, shows the top movers in the current view, and downloads the filtered board as a CSV. Enable JavaScript to explore it.</p>
+  </div>
+</noscript>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
